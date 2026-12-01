@@ -138,7 +138,7 @@ describe('ranges', () => {
     expect(shiftRange(three, 'custom', 1)).toEqual({ start: at(3, 0), end: at(6, 0) });
   });
 
-  it('builds custom ranges of up to 31 days, both days included', () => {
+  it('builds custom ranges of up to a year, both days included', () => {
     expect(customRange(at(0, 15), at(2, 9))).toEqual({ start: MON, end: at(3, 0) });
     expect(customRange(at(0, 15), at(0, 9))).toEqual({ start: MON, end: at(1, 0) });
     expect(customRange(at(2, 0), at(0, 0))).toBeNull();
@@ -195,6 +195,21 @@ describe('buildReport', () => {
     expect(books.running).toEqual([false, false, false, false, true, false, false]);
     expect(report.dayTotals).toEqual([74 * MIN, HOUR, 3 * HOUR, 50 * MIN, HOUR, 0, HOUR]);
     expect(report.total).toBe(report.dayTotals.reduce((a, b) => a + b, 0));
+  });
+
+  it('subtotals each project group per day', () => {
+    const report = buildReport(data, { range: WEEK, now: NOW, filters: ALL });
+    expect(report.groups[0].dayTotals).toEqual([74 * MIN, HOUR, 3 * HOUR, 20 * MIN, 0, 0, 0]);
+    expect(report.groups[0].total).toBe(334 * MIN);
+    expect(report.groups[1].dayTotals).toEqual([0, 0, 0, 30 * MIN, 0, 0, HOUR]);
+    expect(report.groups.reduce((sum, g) => sum + g.total, 0)).toBe(report.total);
+  });
+
+  it('shows a whole year of days', () => {
+    const year = customRange(new Date(2028, 0, 1).getTime(), new Date(2028, 11, 31).getTime());
+    expect(year).not.toBeNull();
+    const report = buildReport(data, { range: /** @type {any} */ (year), now: NOW, filters: ALL });
+    expect(report.days).toHaveLength(366);
   });
 
   it('rounds per entry: every entry part of a day rounded up', () => {

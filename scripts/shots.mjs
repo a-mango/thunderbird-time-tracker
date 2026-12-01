@@ -58,6 +58,8 @@ const SHOTS = /** @type {const} */ ([
   ['tracker-report-fr-light', '/ui/tracker.html?locale=fr', 'light', TAB],
   ['tracker-report-forced-dark', '/ui/tracker.html', 'dark', TAB],
   ['tracker-report-month-light', '/ui/tracker.html', 'light', TAB],
+  ['tracker-report-scrolled-dark', '/ui/tracker.html?fixtures=large', 'dark', TAB],
+  ['tracker-report-scrolled-fr-light', '/ui/tracker.html?fixtures=large&locale=fr', 'light', TAB],
   ['tracker-report-edit-light', '/ui/tracker.html', 'light', TAB],
   ['tracker-report-replace-dark', '/ui/tracker.html', 'dark', TAB],
   ['tracker-report-rounded-light', '/ui/tracker.html', 'light', TAB],
@@ -133,8 +135,17 @@ try {
         await page.getByRole('combobox', { name: 'Range' }).selectOption('month');
         await page.getByRole('columnheader').nth(32).waitFor();
       }
+      if (name.includes('scrolled')) {
+        // Across months, scrolled: the header row and the task column stay frozen.
+        const [fromLabel, toLabel] = fr ? ['Du', 'Au'] : ['From', 'To'];
+        await page.getByLabel(fromLabel, { exact: true }).fill('2026-09-01');
+        await page.getByLabel(toLabel, { exact: true }).fill('2026-10-31');
+        await page.getByLabel(toLabel, { exact: true }).dispatchEvent('change');
+        await page.getByRole('columnheader').nth(61).waitFor();
+        await page.locator('[data-ref="report-grid"]').evaluate((box) => box.scrollTo(2600, 400));
+      }
       if (name.includes('edit') || name.includes('replace')) {
-        await sheet.locator('tr[data-task] [data-col="1"]').first().dblclick();
+        await sheet.locator('tbody tr[data-task]:not(.group) [data-col="1"]').first().dblclick();
         if (name.includes('replace')) {
           await page.keyboard.press('Control+A');
           await page.keyboard.type('30m');

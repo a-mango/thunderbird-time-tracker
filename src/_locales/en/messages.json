@@ -1724,7 +1724,7 @@
     "description": "Reports pane: last day of a custom range."
   },
   "reportRangeTooLong": {
-    "message": "Choose up to 31 days, the last one not before the first.",
+    "message": "Choose up to 366 days (a year).",
     "description": "Reports pane: a custom range that can't be shown."
   },
   "reportProject": {

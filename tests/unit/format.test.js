@@ -207,6 +207,7 @@ describe('report formats (S3)', () => {
     const { formatWeekdayDay, formatDateRange, formatMoney } =
       await import('../../src/lib/format.js');
     expect(formatWeekdayDay(mon, { locale: 'en-GB' })).toBe('Mon 19');
+    expect(formatWeekdayDay(mon, { locale: 'en-GB', month: true })).toBe('Mon 19 Oct');
     expect(
       formatDateRange({ start: mon, end: new Date(2026, 9, 26).getTime() }, { locale: 'en-GB' }),
     ).toMatch(/^19\s?–\s?25 Oct 2026$/u);

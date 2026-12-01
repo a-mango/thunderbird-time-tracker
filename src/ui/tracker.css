@@ -117,9 +117,22 @@ body {
     gap: calc(var(--space-step) * 4);
     padding-block-end: calc(var(--space-step) * 4);
   }
-  /* The grid scrolls sideways on its own; vertically the whole pane scrolls. */
+  /* The pane scrolls to the summary below the timesheet. */
   & .report-scroll > * {
     flex: none;
+  }
+  /*
+   * The timesheet scrolls both ways inside the pane's height, so its header row and task column
+   * stay frozen (a sticky cell sticks to its nearest scroller: that must be this one on both axes).
+   * The padding keeps a focused cell from scrolling under them.
+   */
+  & .timesheet-scroll {
+    overflow: auto;
+    max-block-size: 100%;
+    overscroll-behavior-inline: contain;
+    /* The header row and its bottom border. */
+    scroll-padding-block-start: calc(var(--tree-header-table-height) + 1px);
+    scroll-padding-inline-start: var(--name-width);
   }
   & .report-filters {
     flex-wrap: wrap;
@@ -253,30 +266,73 @@ body {
   }
 }
 
-.timesheet {
-  /* Day columns keep their width; a month (31 columns) scrolls sideways. */
-  min-inline-size: calc(16em + var(--days, 7) * 5.5em + 6.5em);
+.timesheet-scroll {
+  --name-width: 16em;
 
+  /* Scrolled sideways: an edge between the frozen column and the days under it. */
+  &.scrolled-inline .timesheet :is(tbody tr, tfoot tr) > :first-child {
+    border-inline-end-color: var(--layout-border-0);
+  }
+}
+
+.timesheet {
+  --day-width: 5.5em;
+
+  /* Day columns keep their width; a long range scrolls sideways. */
+  min-inline-size: calc(var(--name-width) + var(--days, 7) * var(--day-width) + 6.5em);
+
+  /* Across months the columns read `Tue, Nov 3`, `mar. 3 nov.`. */
+  &.months {
+    --day-width: 8.5em;
+  }
   & .name-col {
     inline-size: auto;
   }
   & .day-col {
-    inline-size: 5.5em;
+    inline-size: var(--day-width);
   }
   & .total-col {
     inline-size: 6.5em;
   }
-  /* Task names stay in view while a month scrolls sideways. */
-  & :is(tbody tr:not(.group), tfoot tr) > :first-child,
-  & thead tr > th:first-child {
+  /* Frozen header row: the day each column is. */
+  & thead th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+  }
+  /* Frozen first column: the task or project each row is. */
+  & :is(tbody tr, tfoot tr) > :first-child {
     position: sticky;
     inset-inline-start: 0;
     z-index: 1;
+    border-inline-end: 1px solid transparent;
     background-color: var(--tree-view-bg);
   }
-  & thead tr > th:first-child {
-    z-index: 2;
+  & tbody tr.group > :first-child {
     background-color: var(--layout-background-1);
+  }
+  & .group-path {
+    display: flex;
+    min-inline-size: 0;
+  }
+  & .group-ancestors {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & .group-separator {
+    flex: none;
+    /* Keeps the spaces around the slash. */
+    white-space: pre;
+  }
+  & .group-leaf {
+    flex: none;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & thead tr > th:first-child {
+    inset-inline-start: 0;
+    z-index: 3;
   }
   /* The sticky name cell is opaque: it takes the row's hover too. */
   & tbody tr:not(.group):hover > :first-child {
@@ -349,6 +405,13 @@ body {
       display: block;
       padding-inline: 6px;
     }
+  }
+  .report-pane .timesheet-scroll {
+    max-block-size: none;
+    overflow: visible;
+  }
+  .timesheet :is(th, td) {
+    position: static !important;
   }
   .tt-grid {
     & table {

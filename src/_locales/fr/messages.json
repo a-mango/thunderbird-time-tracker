@@ -1364,7 +1364,7 @@
     "message": "Au"
   },
   "reportRangeTooLong": {
-    "message": "Choisissez 31 jours au plus, le dernier pas avant le premier."
+    "message": "Choisissez 366 jours au plus (un an)."
   },
   "reportProject": {
     "message": "Projet"

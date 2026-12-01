@@ -49,7 +49,7 @@ for (const [mode, media] of MODES) {
       await openTracker(page, '?seed=42');
       await page.getByRole('treeitem', { name: 'Timesheet' }).click();
       const sheet = page.getByRole('grid', { name: 'Timesheet: time per task and day' });
-      await sheet.locator('tr[data-task] [data-col="1"]').first().dblclick();
+      await sheet.locator('tbody tr[data-task]:not(.group) [data-col="1"]').first().dblclick();
       await expect(sheet.getByRole('textbox')).toBeFocused();
       await page.clock.resume();
       await axe(page);

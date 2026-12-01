@@ -28,6 +28,8 @@ import { addDays, dayKey, splitByDay, startOfDay, weekRange } from './time.js';
  * @property {string} projectId
  * @property {string} name project path, e.g. `Client work / Harbor Coffee — website / Build`
  * @property {ReportRow[]} rows
+ * @property {number[]} dayTotals the group's rounded time per day (its subtotal row)
+ * @property {number} total
  * @typedef {object} SummaryRow one project, its subprojects rolled up
  * @property {string} projectId
  * @property {string} name
@@ -46,8 +48,11 @@ import { addDays, dayKey, splitByDay, startOfDay, weekRange } from './time.js';
  * @property {{total: number, billable: number, nonBillable: number, amount: number | null}} totals
  */
 
-/** Longest range the timesheet shows (one column per day). */
-export const MAX_RANGE_DAYS = 31;
+/**
+ * Longest range the timesheet shows (one column per day): a leap year. The cap keeps a
+ * half-typed year (`0202-…`) from asking for centuries of columns.
+ */
+export const MAX_RANGE_DAYS = 366;
 
 const HOUR = 3_600_000;
 
@@ -264,11 +269,18 @@ export function buildReport(
         /** @type {Task} */ (taskById.get(b.taskId)),
       ),
     );
-    groups.push({ projectId: project.id, name: projectPathName(data.projects, project.id), rows });
+    const groupDays = days.map((_, index) => rows.reduce((sum, row) => sum + row.cells[index], 0));
+    groups.push({
+      projectId: project.id,
+      name: projectPathName(data.projects, project.id),
+      rows,
+      dayTotals: groupDays,
+      total: groupDays.reduce((sum, ms) => sum + ms, 0),
+    });
   }
 
   const dayTotals = days.map((_, index) =>
-    groups.reduce((sum, group) => sum + group.rows.reduce((s, row) => s + row.cells[index], 0), 0),
+    groups.reduce((sum, group) => sum + group.dayTotals[index], 0),
   );
 
   // Summary: each task's time goes to its project and every ancestor.

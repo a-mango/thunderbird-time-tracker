@@ -16,7 +16,7 @@ A Thunderbird extension that tracks time against tasks grouped in nested project
 **Stretch, in order**
 - S1 Mail linking: message-list context menu items "New task from message" and "Track time to…"; linked messages in the detail pane; open a message from there.
 - S2 Idle detection: `idle` API with the prompt "You were away 23 min: keep / discard / split to another task".
-- S3 Timesheet and reports: week grid (tasks × days), billable totals, rounding at report time only, CSV/PDF.
+- S3 Timesheet and reports: grid of tasks × days for any range up to a year (frozen header row and task column, per-project subtotal rows), billable totals, rounding at report time only, CSV/PDF.
 - S4 Day timeline + Cards view (design B): a calendar-style day view, drag to create/resize entries, gap filling.
 - S5 Integrations (pick later): Kimai / Clockify / Toggl / Jira worklog push, or a WebDAV JSON sync file.
 - S6 System tray (#33): the timer status as a tray icon (Linux first) through a native helper; click opens the tracker, the menu stops or starts the timer.

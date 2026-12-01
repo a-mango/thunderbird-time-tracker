@@ -193,11 +193,17 @@ export function formatAwayRange(since, until, { locale, hourCycle }) {
 
 /**
  * Timesheet column header: weekday and day of the month, `Mon 19` (`Mon 19` in en-US too).
+ * With `month` (a range across months, where `Mon 3` would repeat): `Tue 3 Nov`, `Tue, Nov 3`.
  * @param {number} ms
- * @param {{locale: string}} options
+ * @param {{locale: string, month?: boolean}} options
  */
-export function formatWeekdayDay(ms, { locale }) {
-  return dateTimeFormat(locale, { weekday: 'short', day: 'numeric' }).format(ms);
+export function formatWeekdayDay(ms, { locale, month = false }) {
+  return dateTimeFormat(
+    locale,
+    month
+      ? { weekday: 'short', day: 'numeric', month: 'short' }
+      : { weekday: 'short', day: 'numeric' },
+  ).format(ms);
 }
 
 /**

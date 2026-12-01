@@ -194,14 +194,16 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
   );
   const fromInput = el('input', { class: 'field', type: 'date' });
   const toInput = el('input', { class: 'field', type: 'date' });
-  // Labels wrap their fields: one line in the filter bar.
+  // Labels wrap their fields: one line in the filter bar. Always shown: picking a date switches
+  // to a custom range, so any day can be reached without choosing Custom first.
   const customFields = el(
     'span',
     { class: 'report-custom' },
     el('label', {}, el('span', { text: t('reportFrom') }), fromInput),
     el('label', {}, el('span', { text: t('reportTo') }), toInput),
   );
-  const onCustom = () => {
+  /** @param {Event} event */
+  const onCustom = (event) => {
     const from = fromInput.valueAsNumber;
     const to = toInput.valueAsNumber;
     if (!Number.isFinite(from) || !Number.isFinite(to)) return;
@@ -210,12 +212,21 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
       const [y, m, d] = value.split('-').map(Number);
       return new Date(y, m - 1, d).getTime();
     };
-    const custom = customRange(local(fromInput.value), local(toInput.value));
+    let first = local(fromInput.value);
+    let last = local(toInput.value);
+    // A date moved past the other one takes it along: the range becomes that one day.
+    const other = event.target === fromInput ? toInput : fromInput;
+    if (last < first) {
+      if (event.target === fromInput) last = first;
+      else first = last;
+      other.value = dateInput(first);
+    }
+    const custom = customRange(first, last);
     if (!custom) {
       notify({ type: 'warning', message: t('reportRangeTooLong') });
       return;
     }
-    state = { ...state, range: custom };
+    state = { ...state, preset: 'custom', range: custom };
     rangeChanged();
   };
   fromInput.addEventListener('change', onCustom);
@@ -299,10 +310,12 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
   function renderFilters() {
     addButton.disabled = ![...data.tasks.values()].some((task) => task.status === 'open');
     presetSelect.value = state.preset;
-    customFields.hidden = state.preset !== 'custom';
     const shown = range();
-    fromInput.value = dateInput(shown.start);
-    toInput.value = dateInput(startOfDay(shown.end, -1));
+    // A date being typed (or a refused one) isn't overwritten by a refresh (the minute tick).
+    if (!customFields.contains(document.activeElement)) {
+      fromInput.value = dateInput(shown.start);
+      toInput.value = dateInput(startOfDay(shown.end, -1));
+    }
     projectSelect.replaceChildren(el('option', { value: '', text: t('reportAllProjects') }));
     for (const project of data.projects) {
       projectSelect.append(
@@ -407,14 +420,39 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
     return parts.length > 0 ? t('reportPrintFilters', parts.join(' · ')) : '';
   }
 
-  /** Rows the keyboard moves through: task ids, then `total`. */
+  /** Rows the keyboard moves through: `group:<project id>` and task ids, then `total`. */
   /** @type {string[]} */
   let navRows = [];
+
+  /**
+   * A project path whose ancestors shorten first, so the project itself stays readable in the
+   * frozen column: `Client work / Harb… / Build`.
+   * @param {import('../lib/report.js').ReportGroup} group
+   */
+  function groupPath(group) {
+    const leaf = data.project(group.projectId)?.name ?? group.name;
+    const ancestors = group.name.endsWith(leaf) ? group.name.slice(0, -leaf.length) : '';
+    // The last separator stays whole, so a shortened path still shows where the project starts.
+    const separator = /\s*\/\s*$/u.exec(ancestors)?.[0] ?? '';
+    const head = ancestors.slice(0, ancestors.length - separator.length);
+    return el(
+      'span',
+      { class: 'group-path' },
+      head ? el('span', { class: 'group-ancestors', text: head }) : null,
+      separator ? el('span', { class: 'group-separator', text: separator }) : null,
+      el('span', { class: 'group-leaf', text: ancestors ? leaf : group.name }),
+    );
+  }
 
   /** @param {Report} rep */
   function renderGrid(rep) {
     const today = startOfDay(data.now());
     const cols = rep.days.length + 2;
+    // Across months `Mon 3` would repeat: the columns name the month too, and are wider for it.
+    const first = new Date(rep.days[0]);
+    const last = new Date(rep.days[rep.days.length - 1]);
+    const months =
+      first.getMonth() !== last.getMonth() || first.getFullYear() !== last.getFullYear();
     const empty = rep.groups.length === 0;
     ref('report-empty').hidden = !empty;
     if (empty) {
@@ -423,7 +461,7 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
       return;
     }
     const table = el('table', {
-      class: 'timesheet',
+      class: `timesheet${months ? ' months' : ''}`,
       attrs: {
         role: 'grid',
         'aria-label': t('reportGridLabel'),
@@ -448,7 +486,7 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
           class: `num${day === today ? ' today' : ''}`,
           attrs: { scope: 'col', role: 'columnheader', 'data-align': 'end' },
           title: formatDay(day, { now: data.now(), locale }),
-          text: formatWeekdayDay(day, { locale }),
+          text: formatWeekdayDay(day, { locale, month: months }),
         }),
       ),
       el('th', {
@@ -459,21 +497,36 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
     );
     const body = el('tbody');
     navRows = [];
+    /**
+     * A read-only total cell: empty for a day without time, `0m` in the Total column.
+     * @param {number} ms @param {number} col @param {string} [className]
+     */
+    const totalCell = (ms, col, className = 'num') =>
+      el('td', {
+        class: className,
+        attrs: { role: 'gridcell', tabindex: -1, 'data-align': 'end', 'aria-readonly': 'true' },
+        dataset: { col: String(col) },
+        text: ms > 0 || col === cols - 1 ? duration(ms) : '',
+      });
     for (const group of rep.groups) {
-      const groupTotal = group.rows.reduce((sum, row) => sum + row.total, 0);
+      // The project's row carries its subtotals: per day, and for the range.
+      const key = `group:${group.projectId}`;
+      navRows.push(key);
       body.append(
         el(
           'tr',
-          { class: 'group' },
-          el('th', {
-            attrs: { colspan: cols - 1, role: 'rowheader', scope: 'rowgroup' },
-            text: group.name,
-          }),
-          el('td', {
-            class: 'num',
-            attrs: { role: 'gridcell', 'data-align': 'end' },
-            text: duration(groupTotal),
-          }),
+          { class: 'group', dataset: { task: key } },
+          el(
+            'th',
+            {
+              attrs: { role: 'rowheader', scope: 'row', tabindex: -1 },
+              dataset: { col: '0' },
+              title: group.name,
+            },
+            groupPath(group),
+          ),
+          ...group.dayTotals.map((ms, index) => totalCell(ms, index + 1)),
+          totalCell(group.total, cols - 1, 'num total'),
         ),
       );
       for (const row of group.rows) {
@@ -504,14 +557,7 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
             }),
           );
         });
-        tr.append(
-          el('td', {
-            class: 'num total',
-            attrs: { role: 'gridcell', tabindex: -1, 'data-align': 'end', 'aria-readonly': 'true' },
-            dataset: { col: String(cols - 1) },
-            text: duration(row.total),
-          }),
-        );
+        tr.append(totalCell(row.total, cols - 1, 'num total'));
         body.append(tr);
       }
     }
@@ -527,20 +573,8 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
           dataset: { col: '0' },
           text: t('reportTotal'),
         }),
-        ...rep.dayTotals.map((ms, index) =>
-          el('td', {
-            class: 'num',
-            attrs: { role: 'gridcell', tabindex: -1, 'data-align': 'end', 'aria-readonly': 'true' },
-            dataset: { col: String(index + 1) },
-            text: ms > 0 ? duration(ms) : '',
-          }),
-        ),
-        el('td', {
-          class: 'num',
-          attrs: { role: 'gridcell', tabindex: -1, 'data-align': 'end', 'aria-readonly': 'true' },
-          dataset: { col: String(cols - 1) },
-          text: duration(rep.total),
-        }),
+        ...rep.dayTotals.map((ms, index) => totalCell(ms, index + 1)),
+        totalCell(rep.total, cols - 1, 'num total'),
       ),
     );
     table.append(colgroup, el('thead', {}, head), body, foot);
@@ -548,7 +582,9 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
       el('p', { id: 'report-grid-hint', class: 'visually-hidden', text: t('reportEditHint') }),
       table,
     );
-    if (!navRows.includes(current.row)) current = { row: navRows[0], col: 1 };
+    if (!navRows.includes(current.row)) {
+      current = { row: navRows.find((r) => !r.startsWith('group:')) ?? navRows[0], col: 1 };
+    }
     current.col = Math.min(current.col, cols - 1);
     cellAt(current)?.setAttribute('tabindex', '0');
   }
@@ -627,6 +663,13 @@ export function createReport({ data, root, notify, offerUndo, onError }) {
       ),
     );
   }
+
+  // The frozen column gets an edge once day columns slide under it.
+  gridHost.addEventListener(
+    'scroll',
+    () => gridHost.classList.toggle('scrolled-inline', gridHost.scrollLeft !== 0),
+    { passive: true },
+  );
 
   // ---- Grid keyboard and editing ----
   /** @param {CellPos} pos */

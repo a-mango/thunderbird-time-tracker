@@ -79,6 +79,30 @@ test('shows the week grid, totals and the summary with rates', async ({ page }) 
   await expect(cell(grid, 'Checkout form validation', 2)).toHaveText('1h 25m');
   await expect(cell(grid, 'Checkout form validation', 2)).toHaveAttribute('aria-readonly', 'true');
   await expect(cell(grid, 'Total', 8)).toHaveText('9h 28m');
+  // Each project row carries its subtotals per day and for the range.
+  const build = 'Client work / Harbor Coffee — website / Build';
+  await expect(grid.getByRole('rowheader', { name: build })).toHaveAttribute('title', build);
+  await expect(cell(grid, build, 1)).not.toBeEmpty();
+  await expect(cell(grid, build, 8)).not.toBeEmpty();
+  const sum = await grid.evaluate((table) => {
+    const minutes = (/** @type {string} */ text) => {
+      const h = /(\d+)h/.exec(text)?.[1] ?? '0';
+      const m = /(\d+)m/.exec(text)?.[1] ?? '0';
+      return Number(h) * 60 + Number(m);
+    };
+    const col = (/** @type {string} */ selector) =>
+      [...table.querySelectorAll(selector)].reduce(
+        (total, td) => total + minutes(td.textContent ?? ''),
+        0,
+      );
+    return {
+      groups: col('tbody tr.group [data-col="1"]'),
+      tasks: col('tbody tr:not(.group) [data-col="1"]'),
+      total: col('tfoot [data-col="1"]'),
+    };
+  });
+  expect(sum.groups).toBe(sum.tasks);
+  expect(sum.groups).toBe(sum.total);
 
   const summary = page.getByRole('table', { name: 'Summary' });
   await expect(summary.getByRole('row', { name: /^Client work / })).toContainText('1,087.33');
@@ -120,7 +144,13 @@ test('arrow keys move between cells; the running day and totals are read-only', 
   await page.keyboard.press('Control+End');
   await expect(cell(grid, 'Total', 8)).toBeFocused();
   await page.keyboard.press('Control+Home');
-  await expect(cell(grid, 'Checkout form validation', 0)).toBeFocused();
+  const build = 'Client work / Harbor Coffee — website / Build';
+  await expect(cell(grid, build, 0)).toBeFocused();
+  // Subtotal cells are read-only too.
+  await page.keyboard.press('ArrowRight');
+  await expect(cell(grid, build, 1)).toHaveAttribute('aria-readonly', 'true');
+  await page.keyboard.press('Enter');
+  await expect(grid.locator('input')).toHaveCount(0);
   // One tab stop: Tab leaves the grid.
   await expect(grid.locator('[tabindex="0"]')).toHaveCount(1);
 });
@@ -294,21 +324,79 @@ test('moves between weeks, shows a month, and a custom range', async ({ page }) 
   await expect(range).toHaveText(/^Oct 19\s?–\s?25, 2026$/);
   await page.getByRole('combobox', { name: 'Range' }).selectOption({ label: 'This Month' });
   await expect(grid.getByRole('columnheader')).toHaveCount(33);
-  await page.getByRole('combobox', { name: 'Range' }).selectOption({ label: 'Custom' });
+  // The dates are always there: picking one switches to a custom range.
   await page.getByLabel('From', { exact: true }).fill('2026-10-19');
   await page.getByLabel('To', { exact: true }).fill('2026-10-21');
   await page.getByLabel('To', { exact: true }).dispatchEvent('change');
+  await expect(page.getByRole('combobox', { name: 'Range' })).toHaveValue('custom');
   await expect(grid.getByRole('columnheader')).toHaveCount(5);
+  // Longer than a month, across months: the columns name the month.
   await page.getByLabel('To', { exact: true }).fill('2026-12-01');
   await page.getByLabel('To', { exact: true }).dispatchEvent('change');
+  await expect(grid.getByRole('columnheader')).toHaveCount(46);
+  await expect(grid.getByRole('columnheader').nth(1)).toHaveText(/Oct/);
+  // A date moved past the other one takes it along; the other keeps what was typed.
+  const from = page.getByLabel('From', { exact: true });
+  const to = page.getByLabel('To', { exact: true });
+  await from.fill('2026-12-05');
+  await from.dispatchEvent('change');
+  await expect(to).toHaveValue('2026-12-05');
+  await expect(range).toHaveText('Dec 5, 2026');
+  await to.fill('2026-12-09');
+  await to.dispatchEvent('change');
+  await expect(from).toHaveValue('2026-12-05');
+  await expect(range).toHaveText(/^Dec 5\s?–\s?9, 2026$/);
+  await to.fill('2026-12-01');
+  await to.dispatchEvent('change');
+  await expect(from).toHaveValue('2026-12-01');
+  await expect(range).toHaveText('Dec 1, 2026');
+  await from.fill('2026-10-19');
+  await from.dispatchEvent('change');
+  await to.fill('2026-10-21');
+  await to.dispatchEvent('change');
+  await expect(grid.getByRole('columnheader')).toHaveCount(5);
+  await page.getByLabel('To', { exact: true }).fill('2027-12-01');
+  await page.getByLabel('To', { exact: true }).dispatchEvent('change');
   await expect(page.locator('[data-ref="report-notification"]')).toContainText(
-    'Choose up to 31 days',
+    'Choose up to 366 days',
   );
   // The choice survives a reload.
   await page.reload();
   await page.locator('html[data-ready]').waitFor();
   await expect(page.getByRole('combobox', { name: 'Range' })).toHaveValue('custom');
   await expect(grid.getByRole('columnheader')).toHaveCount(5);
+});
+
+test('the header row and the task column stay in view while the grid scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 420 });
+  const grid = await openReport(page, '?seed=42&fixtures=large');
+  await page.getByRole('combobox', { name: 'Range' }).selectOption({ label: 'This Month' });
+  await expect(grid.getByRole('columnheader')).toHaveCount(33);
+  const scroller = page.locator('[data-ref="report-grid"]');
+  const edges = () =>
+    scroller.evaluate((box) => {
+      const outer = box.getBoundingClientRect();
+      const head = /** @type {HTMLElement} */ (box.querySelector('thead th:nth-child(5)'));
+      const name = /** @type {HTMLElement} */ (box.querySelector('tbody tr:nth-child(12) th'));
+      return {
+        scrollTop: box.scrollTop,
+        scrollLeft: box.scrollLeft,
+        headTop: head.getBoundingClientRect().top - outer.top,
+        nameLeft: name.getBoundingClientRect().left - outer.left,
+        inPane:
+          outer.bottom <=
+          /** @type {Element} */ (box.parentElement).getBoundingClientRect().bottom + 1,
+      };
+    });
+  await scroller.evaluate((box) => box.scrollTo(600, 300));
+  const after = await edges();
+  expect(after.scrollTop).toBeGreaterThan(0);
+  expect(after.scrollLeft).toBeGreaterThan(0);
+  expect(after.headTop).toBeCloseTo(0, 0);
+  expect(after.nameLeft).toBeCloseTo(0, 0);
+  expect(after.inPane).toBe(true);
+  // Scrolled sideways, the frozen column has an edge.
+  await expect(scroller).toHaveClass(/scrolled-inline/);
 });
 
 test('rounding from Settings changes the report, not the entries', async ({ page }) => {
